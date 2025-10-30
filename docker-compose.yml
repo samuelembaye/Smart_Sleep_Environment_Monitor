@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  zephyr-espressif:
+    build:
+      context: .
+      dockerfile: Dockerfile.espressif
+    image: env-zephyr-espressif
+    volumes:
+      - .:/workspace
+    ports:
+      - "2222:22"
+      - "8800:8800"
+    privileged: true
+    stdin_open: true
+    tty: true

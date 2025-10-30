@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+esptool_venv/
+
+# Zephyr and build outputs
+build/
+workspace/
+*.elf
+*.bin
+*.hex
+*.map
+
+# Docker and temporary
+*.tar.xz
+*.log
+*.swp
+.dockerignore
+.env
+
+# VSCode and devcontainer
+.vscode/
+.devcontainer/

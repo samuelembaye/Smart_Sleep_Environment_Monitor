@@ -1,0 +1,114 @@
+# ========================================================================
+# Zephyr development environment for Smart Sleep Environment Monitor
+# ESP32-S3 DevKitC - Ubuntu-based (more reliable)
+# ========================================================================
+
+FROM ubuntu:22.04
+
+# Set environment variables
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PASSWORD="password"
+
+# Install dependencies
+RUN apt-get update && apt-get install -y \
+    git wget curl python3 python3-pip python3-venv \
+    cmake ninja-build gcc g++ gcc-multilib g++-multilib \
+    libc6-dev-i386 libssl-dev libffi-dev pkg-config \
+    openssh-server sudo locales net-tools iputils-ping \
+    usbutils gdb-multiarch device-tree-compiler \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set locale
+RUN locale-gen en_US.UTF-8
+ENV LANG=en_US.UTF-8
+
+# Create vscode user
+RUN useradd -m -s /bin/bash vscode && \
+    echo 'vscode ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers && \
+    echo "vscode:${PASSWORD}" | chpasswd
+
+# Set up SSH
+RUN mkdir /var/run/sshd && \
+    echo 'PasswordAuthentication yes' >> /etc/ssh/sshd_config && \
+    echo 'PermitRootLogin no' >> /etc/ssh/sshd_config && \
+    echo 'AllowUsers vscode' >> /etc/ssh/sshd_config\
+    ssh-keygen -A
+
+# Switch to vscode user
+USER vscode
+WORKDIR /home/vscode
+
+# Set up Python virtual environment
+RUN python3 -m venv /home/vscode/zephyrproject/.venv
+ENV PATH="/home/vscode/zephyrproject/.venv/bin:$PATH"
+
+# Install west
+RUN pip install west
+
+# Initialize Zephyr project
+RUN west init /home/vscode/zephyrproject
+RUN cd /home/vscode/zephyrproject && west update
+RUN cd /home/vscode/zephyrproject && west zephyr-export
+RUN pip install -r /home/vscode/zephyrproject/zephyr/scripts/requirements.txt
+
+# Install Zephyr SDK
+RUN wget https://github.com/zephyrproject-rtos/sdk-ng/releases/download/v0.16.5/zephyr-sdk-0.16.5_linux-x86_64.tar.xz && \
+    tar xf zephyr-sdk-0.16.5_linux-x86_64.tar.xz && \
+    cd zephyr-sdk-0.16.5 && \
+    echo "y" | ./setup.sh -t arm-zephyr-eabi && \
+    echo "y" | ./setup.sh -t xtensa-espressif_esp32s3_zephyr-elf
+
+# Set up environment
+RUN echo 'export ZEPHYR_BASE=/home/vscode/zephyrproject/zephyr' >> ~/.bashrc && \
+    echo 'source /home/vscode/zephyrproject/.venv/bin/activate' >> ~/.bashrc && \
+    echo 'export ZEPHYR_TOOLCHAIN_VARIANT="zephyr"' >> ~/.bashrc
+
+# Create workspace
+USER root
+RUN mkdir -p /workspace && chown vscode:vscode /workspace
+
+# Create web interface
+RUN cat > /workspace/web_interface.py << 'EOF'
+#!/usr/bin/env python3
+from http.server import SimpleHTTPRequestHandler, HTTPServer
+import json
+
+class CustomHandler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory='/workspace', **kwargs)
+    
+    def do_GET(self):
+        if self.path == '/status':
+            self.send_response(200)
+            self.send_header('Content-type', 'application/json')
+            self.end_headers()
+            status = {
+                "project": "Smart Sleep Environment Monitor",
+                "board": "ESP32-S3-DevKitC", 
+                "status": "ready"
+            }
+            self.wfile.write(json.dumps(status).encode())
+        else:
+            super().do_GET()
+
+def run_server():
+    port = 8800
+    server_address = ('', port)
+    httpd = HTTPServer(server_address, CustomHandler)
+    print(f'Web Interface: http://localhost:{port}')
+    httpd.serve_forever()
+
+if __name__ == '__main__':
+    run_server()
+EOF
+
+RUN chmod +x /workspace/web_interface.py
+RUN chown vscode:vscode /workspace/web_interface.py
+
+# Expose ports
+EXPOSE 22 8800
+
+# Start command
+USER vscode
+WORKDIR /workspace
+CMD ["sh", "-c", "sudo service ssh start && python3 /workspace/web_interface.py & tail -f /dev/null"]
