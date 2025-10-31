@@ -6,7 +6,6 @@ esptool_venv/
 
 # Zephyr and build outputs
 build/
-workspace/
 *.elf
 *.bin
 *.hex
